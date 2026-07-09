@@ -1,4 +1,4 @@
-node_modules/
+dnode_modules/
 build/
 dist/
 dist-electron/

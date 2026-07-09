@@ -1,136 +1,178 @@
 # FreeView
-> **High-Performance DPI Bypass & Private DNS Tunneling Gateway for Windows**
 
-FreeView는 Windows 환경에서 심층 패킷 검사(DPI) 및 SNI 기반 네트워크 차단을 우회하여, 검열 없는 자유로운 네트워크 접근과 DNS 보안을 제공하는 오픈소스 터널링 프로그램입니다. 
+Windows 환경에서 심층 패킷 검사(DPI, Deep Packet Inspection) 및 SNI 기반 네트워크 차단을 우회하여 네트워크 접근성과 DNS 보안을 제공하는 유저스페이스 터널링 프로그램입니다.
 
-커널 레벨 드라이버를 추가하는 가상 네트워크 어댑터(TAP/TUN) 방식 대신, 애플리케이션 계층에서의 초경량 로컬 TCP 프록시 분할 전송과 C# 네이티브 윈도우 API 갱신 엔진을 조합하여 높은 시스템 안정성과 빠른 응답 속도를 유지합니다.
-
----
-
-## 핵심 기능 (Key Features)
-
-* **DPI / SNI 차단 우회**: TLS Client Hello 패킷의 레코드 헤더 분할 전송으로 DPI 검출 무력화.
-* **초고속 병렬 DNS 구성**: `netsh` 제어 비동기화를 통한 초고속 DNS 재설정 (약 0.4초).
-* **시스템 프록시 즉시 동기화**: C# 네이티브 모듈 기반의 즉각적인 시스템 프록시 반영 (5ms 내외).
-* **무결성 자가 복구 (Self-Healing)**: 예기치 못한 종료 감지 시, 차기 기동 단계에서 윈도우 네트워크 구성을 DHCP 순정 상태로 자동 롤백.
-* **백그라운드 최소화**: 트레이 아이콘(Tray) 최소화 은닉 모드 지원 및 빠른 컨텍스트 제어.
+가상 네트워크 어댑터(TUN/TAP) 또는 커널 드라이버를 로드하는 VPN 방식 대신, 유저스페이스 레벨의 비동기 TCP 루프백 프록시와 C# 네이티브 WinInet API 동기화 엔진을 결합하여 시스템 안정성을 확보하고 오버헤드를 줄인 것이 특징입니다.
 
 ---
 
-## 작동 원리 (How It Works)
+## 주요 기능 (Key Features)
 
-FreeView는 네트워크 어댑터 변조나 암호화 오버헤드를 유발하는 VPN 방식과 달리, 로컬 파이프라인 상에서 패킷 스트림을 정밀하게 제어합니다.
-
-### 1. TLS 레코드 단편화 (TLS Record Fragmentation)
-네트워크 감시 장비가 TLS 핸드셰이크 과정에서 유출되는 SNI(Server Name Indication) 도메인 평문을 식별하지 못하도록 차단합니다.
-* **TCP 결합 회피**: TLS Client Hello 패킷 전송 시 최초 5바이트(레코드 타입, TLS 버전, 레코드 길이)만 먼저 송신한 다음, 운영체제의 TCP 병합 프로세스를 회피하기 위해 약 5ms의 타임 인터벌을 두고 잔여 데이터를 송신합니다.
-* **비동기 TCP 프록시**: 루프백 주소(`127.0.0.1:8080`)에 상주하는 Node.js TCP 서버가 모든 로컬 아웃바운드 세션을 중간에서 가로채 패킷 단편화를 수행합니다.
-
-### 2. 비동기 DNS 다중화 및 캐시 갱신
-DNS 질의 변조 및 하이재킹을 방지하기 위해 정적 안전 DNS 서버를 병렬로 바인딩합니다.
-* `netsh` 명령을 비동기 멀티스레드로 동시 호출하여 IPv4와 IPv6 환경의 주 서버(Cloudflare `1.1.1.1` / `2606:4700:4700::1111`) 및 보조 서버(Google `8.8.8.8`)를 단 0.4초 만에 어댑터에 갱신합니다.
-
-### 3. C# 네이티브 프록시 갱신 (`refresh-proxy.exe`)
-윈도우 레지스트리에 프록시 서버 설정을 등록하는 것만으로는 현재 실행 중인 웹 브라우저나 시스템 서비스에 변경 사항이 반영되지 않습니다.
-* FreeView는 C#으로 작성된 외부 네이티브 실행 유틸리티를 호출하여 WinInet API 중 `InternetSetOption`을 다이렉트로 호출합니다. 이로 인해 브라우저의 새로고침이나 딜레이 없이 5ms 이내에 프록시 정책이 윈도우 전역에 강제 로드됩니다.
+* **DPI 및 SNI 차단 우회**: TLS Client Hello 레코드의 헤더 분할 송신 기법을 통한 SNI 탐지 무력화.
+* **비동기 병렬 DNS 설정**: IPv4 및 IPv6 네트워크 어댑터에 대한 DNS 갱신 작업을 비동기 병렬 처리하여 대기 시간 단축.
+* **시스템 프록시 즉시 동기화**: C# 네이티브 WinInet 동기화 모듈(`refresh-proxy.exe`)을 통해 시스템 전역에 즉각 적용.
+* **비정상 종료 자가 복구 (Self-Healing)**: 프로세스의 예기치 못한 종료 기록 감지 시, 다음 실행 단계에서 시스템 네트워크 구성을 DHCP 상태로 자동 복원.
+* **포트 충돌 해소**: 8080 포트 점유 충돌 발생 시, `netstat` 조회를 통해 점유 중인 타 프로세스를 탐지하고 이를 자동 해제 후 기동.
+* **백그라운드 최소화**: 윈도우 시스템 트레이 축소 및 컨텍스트 제어 지원.
 
 ---
 
-## 소스 코드 배포 가이드 (Developer Distribution Guide)
+## 작동 원리 및 상세 기술 명세 (How It Works & Technical Specifications)
 
-프로젝트 소스 코드를 배포용 zip 파일로 패키징할 때, 일반적인 압축 툴을 사용하여 `.git` 폴더가 포함된 채 배포할 경우 이를 다운로드한 사용자의 개발 도구(VS Code 등)에서 원래의 원격 리포지토리(`origin`) 소스 제어(Source Control)와 연동되는 현상이 발생합니다.
+FreeView는 네트워크 어댑터를 직접 변조하거나 암호화 오버헤드를 유발하는 방식 대신, 로컬 파이프라인에서 패킷 스트림의 전송 타이밍을 정밀하게 제어하여 차단을 우회합니다.
 
-이를 방지하고 순수한 프로젝트 소스 파일만 안전하게 압축하려면 아래 제공된 전용 패키징 명령을 사용하십시오.
+### 1. HTTP CONNECT 터널링 구조
+1. 웹 브라우저나 시스템 애플리케이션이 아웃바운드 HTTPS 연결을 시도할 때, 시스템 프록시 설정에 지정된 로컬 루프백 주소(`127.0.0.1:8080`)로 트래픽이 라우팅됩니다.
+2. FreeView 내부의 Node.js 기반 TCP 프록시 서버는 브라우저가 송신한 `CONNECT host:port HTTP/1.1` 요청을 수신합니다.
+3. 프록시 서버는 대상 원격 서버와 TCP 연결을 수립하고, 클라이언트에 `HTTP/1.1 200 Connection Established`를 반환하여 양방향 데이터 중계를 시작합니다.
 
-```bash
-# Git 메타데이터(.git)가 원천 배제된 순수 소스 코드 압축본 생성
-npm run pack:source
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as 웹 브라우저 / 앱
+    participant System as Windows 시스템 프록시
+    participant FreeView as FreeView 프록시 서버 (Node.js)
+    participant Target as 대상 웹 서버 (HTTPS)
+
+    User->>System: 아웃바운드 연결 요청 (HTTPS)
+    System->>FreeView: 루프백 포트 라우팅 (127.0.0.1:8080)
+    Note over FreeView: CONNECT 요청 분석 및 타겟 호스트 확인
+    FreeView->>Target: TCP 3-Way Handshake
+    FreeView-->>User: HTTP/1.1 200 Connection Established
+    User->>FreeView: TLS Client Hello 전송 요청
+    rect rgb(240, 240, 240)
+        Note over FreeView: TLS 레코드 헤더 분할 (DPI 회피 핵심)
+        FreeView->>Target: 1차 전송: TLS 레코드 헤더 (최초 5바이트)
+        Note over FreeView: 5ms 타임 인터벌 지연 (OS TCP 병합 회피)
+        FreeView->>Target: 2차 전송: TLS 핸드셰이크 본문 (SNI 도메인 포함)
+    end
+    Target->>FreeView: TLS Server Hello 및 핸드셰이크 완료
+    FreeView->>User: 암호화 터널 수립 및 데이터 중계
 ```
 
-* 이 명령을 실행하면 프로젝트 루트 경로에 `freeview-source.zip` 압축 파일이 빌드됩니다. 
-* `.git` 폴더 및 `.gitignore`, `.gitattributes` 등의 개발 설정 도구 파일이 완벽하게 필터링되어 안전하게 배포할 수 있습니다.
+### 2. TLS 레코드 단편화 및 SNI 차단 우회 메커니즘
+DPI(Deep Packet Inspection) 검열 장비는 주로 TLS 핸드셰이크의 첫 번째 패킷인 `Client Hello` 내부의 평문 SNI(Server Name Indication) 확장 영역을 파싱하여 차단 대상 도메인 유무를 식별합니다. FreeView는 다음과 같은 단계로 이를 우회합니다.
+
+#### A. TLS 레코드 헤더(Record Header) 분리
+* TLS 프레임워크의 레코드 레이어는 항상 고정된 **5바이트** 헤더로 시작합니다.
+  - `ContentType` (1바이트, Handshake의 경우 `0x16`)
+  - `ProtocolVersion` (2바이트, TLS 1.0은 `0x03 0x01`, TLS 1.2는 `0x03 0x03` 등)
+  - `Length` (2바이트, 뒤따르는 페이로드의 크기)
+* FreeView는 TCP 세션 시작 직후 최초로 유입되는 업스트림 데이터 스트림(`Client Hello`)을 가로챈 뒤, 이를 정확히 최초 5바이트(레코드 헤더)와 나머지 바이트(실제 Handshake 페이로드 및 SNI 정보 포함)로 이분할합니다.
+
+#### B. TCP 결합(Coalescing) 무력화 지연 시간 적용
+* OS의 TCP 스택은 성능 최적화를 위해 작은 크기의 TCP 페이로드들을 하나의 큰 IP 패킷으로 묶어서 보내려 시도합니다(Nagle 알고리즘 및 TCP Coalescing).
+* 단순히 데이터를 나누어 호출(`Socket.write`)하더라도 두 호출 간 지연이 없다면 OS 커널 레벨에서 단일 세그먼트로 결합하여 단일 IP 패킷으로 송신되므로 DPI 검열 장비에 SNI가 고스란히 유출됩니다.
+* FreeView는 최초 5바이트를 대상 소켓에 라이팅한 직후, 소켓 읽기를 일시 중단(`pause`)하고 **5ms 동안 전송 지연(Timeout)**을 강제 부여합니다.
+* 이 5ms의 지연 시간은 OS 커널이 5바이트 세그먼트를 버퍼링하지 않고 즉시 별도의 IP 패킷으로 물리 송출(Flush)하도록 강제하는 임계값 역할을 합니다.
+
+#### C. 페이로드 전송 및 DPI 우회
+* 지연이 끝난 후, 실제 SNI 평문 정보가 들어 있는 나머지 Handshake 데이터를 전송합니다.
+* 결과적으로 TLS 연결 수립을 위한 데이터는 2개의 상이한 TCP 세그먼트(헤더 패킷 / 바디 패킷)로 나뉘어 타겟 서버로 전송됩니다.
+* DPI 검열 장비는 단일 패킷 관점의 단순 정적 시그니처 매칭 방식을 사용하므로, 패킷이 쪼개져 첫 패킷에 SNI 정보가 없고 두 번째 패킷에 유효한 TLS 헤더가 결합되어 있지 않으면 검열을 수행하지 못합니다.
+* 대규모 네트워크 트래픽을 실시간으로 감시하는 방화벽 장비는 연산 오버헤드 한계로 인해 모든 TCP 세션에 대한 완전한 세션 재조립(Stateful TCP Stream Reassembly)을 수행하기 어렵다는 취약점을 이용한 방식입니다.
+
+### 3. C# 네이티브 WinInet API 즉시 동기화
+* 일반적으로 윈도우 레지스트리(`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`) 내의 프록시 값만 변경하면 기존에 열려 있던 웹 브라우저(Edge, Chrome 등)나 백그라운드 프로세스는 프록시 정책 변경 사실을 인지하지 못합니다.
+* FreeView는 C#으로 구현된 `refresh-proxy.exe`를 통해 윈도우의 `wininet.dll` API인 `InternetSetOption`을 다음과 같이 직접 호출합니다.
+  - `InternetSetOption(IntPtr.Zero, INTERNET_OPTION_SETTINGS_CHANGED, IntPtr.Zero, 0)`
+  - `InternetSetOption(IntPtr.Zero, INTERNET_OPTION_REFRESH, IntPtr.Zero, 0)`
+* 이로 인해 레지스트리에 기록된 프록시 설정이 커널 캐시 및 모든 인터넷 세션에 즉시 반영되며, 브라우저 새로고침이나 별도의 지연 없이 약 5ms 내에 동기화가 완료됩니다.
+
+### 4. 비동기 DNS 다중화 및 배치화
+* DNS 질의 위변조(DNS Spoofing 및 Hijacking) 차단을 위해 IPv4와 IPv6 환경의 안전한 퍼블릭 DNS 주소를 할당합니다.
+* `netsh interface ip set dns` 및 `netsh interface ipv6 set dns` 명령을 병렬 프로세스(Promise.all)로 호출하여 주 DNS(Cloudflare `1.1.1.1` / `2606:4700:4700::1111`) 및 보조 DNS(Google `8.8.8.8`)를 단 0.4초 만에 등록합니다. 동기식 순차 실행 구조에 비해 처리 시간을 대폭 단축했습니다.
+
+---
+
+## 프로젝트 구조 (Project Structure)
+
+```
+├── main.js                 # Electron 메인 프로세스 (Proxy Server 수립 및 OS 시스템 제어)
+├── preload.js              # IPC Bridge (렌더러-메인 보안 컨텍스트 정의)
+├── refresh-proxy.exe       # C# WinInet API 동기화 네이티브 모듈
+├── index.html              # 렌더러 엔트리 페이지
+├── package.json            # 프로젝트 메타데이터 및 빌드 설정
+├── src/
+│   ├── main.tsx            # React 진입점
+│   ├── App.tsx             # 렌더러 컴포넌트 (트레이 상태 모니터링, 로그 및 테마 제어)
+│   ├── index.css           # UI 스타일시트
+│   └── utils/
+│       └── exportZip.ts    # 소스 아카이빙 패키징 유틸리티
+└── tsconfig.json           # TypeScript 빌드 구성
+```
+
+---
+
+## 기술 스택 (Tech Stack)
+
+| 구분 | 기술 | 버전 | 상세 역할 |
+| :--- | :--- | :--- | :--- |
+| **Runtime** | Electron | ^34.0.0 | 크로스 플랫폼 데스크톱 쉘 환경 구성 및 Node.js API 결합 |
+| **Frontend** | React | ^19.0.1 | 컴포넌트 단위 선언식 UI 구현 |
+| **Build Tool** | Vite | ^6.2.3 | 개발 HMR 제공 및 프로덕션 번들 최적화 |
+| **Language** | TypeScript | ~5.8.2 | 프론트엔드 모듈 타입 안전성 확보 |
+| **System Interop** | C# (WinInet) | - | Native DllImport를 이용한 WinInet 옵션 상태 강제 동기화 |
 
 ---
 
 ## 다운로드 및 설치 (Download & Installation)
 
-FreeView의 릴리즈 빌드는 깃허브 배포 페이지를 통해서만 제공되며, 안정적인 시스템 수준 제어를 위해 관리자 권한이 요구됩니다.
-
-### 1. 배포 버전 다운로드
-본 저장소의 공식 릴리즈 페이지에서 컴파일된 최신 무설치본 혹은 통합 인스톨러를 확보할 수 있습니다.
-* 👉 [GitHub Releases 공식 다운로드 페이지 이동](https://github.com/qpi-labels/freeview-sni/releases)
-* **Assets** 목록에서 실행용 설치 파일인 **`FreeView Setup 2.0.0.exe`** 를 다운로드합니다.
-
-### 2. 설치 및 실행 절차
-1. 다운로드한 `FreeView Setup 2.0.0.exe` 인스톨러를 더블 클릭하여 실행합니다.
-2. **관리자 권한 요청(UAC)**: 시스템 프록시 등록 및 어댑터 DNS 레벨 수정 권한 확보를 위해 사용자 계정 컨트롤(UAC) 창이 표시되면 반드시 **"예"**를 클릭하여 실행을 허가하십시오.
-3. 인스톨러 지침에 따라 대상 디렉토리를 설정한 뒤 설치를 마칩니다.
-4. 바탕화면 또는 시작 메뉴에서 **FreeView**를 기동합니다.
+### 1. 릴리즈 버전 실행
+1. [GitHub Releases 공식 다운로드 페이지](https://github.com/qpi-labels/freeview-sni/releases)로 이동합니다.
+2. 최신 버전의 **`FreeView Setup 2.0.0.exe`**를 확보합니다.
+3. 시스템 수준의 프록시 및 네트워크 어댑터 DNS 수정을 위해 관리자 권한(UAC)을 승인해 주셔야 합니다.
 
 > [!WARNING]
-> **보안 위협 오진 방지**
-> 윈도우 네트워크 장치를 하위단에서 수정하는 `netsh` 제어 및 프록시 설정 동적 개입 로직으로 인해 일부 백신 소프트웨어 및 Windows Defender에서 오탐지가 발생할 수 있습니다. 본 소프트웨어는 완전 무해한 오픈소스 도구이며, UAC 보안 경고 노출 시 "실행 허용"을 지정해주셔야 모든 제어 코드가 정상 구동됩니다.
+> **보안 위협 오진 안내**  
+> `netsh` 명령을 통한 네트워크 어댑터 제어 및 프록시 레지스트리 자동 갱신으로 인해 일부 백신 소프트웨어 및 Windows Defender에서 오탐지(False Positive) 경고를 표출할 수 있습니다. 본 프로그램은 어떠한 외부 페이로드도 로드하지 않는 오픈소스 도구이며, UAC 경고 시 실행을 허용해 주셔야 정상 구동됩니다.
 
----
+### 2. 개발자 소스 빌드
 
-## 사용 가이드 (Usage Guide)
+로컬 환경에서 소스 코드를 설치하고 구동하기 위한 세부 단계입니다.
 
-```
-[대기 상태 (standby)]
-  │
-  ├─ [POWER ON] 버튼 클릭 ──────► 1. 로컬 프록시 바인딩 (127.0.0.1:8080)
-  │                                2. DNS 병합 재설정 (IPv4/IPv6 static)
-  │                                3. 시스템 프록시 레지스트리 활성화 및 즉시 반영 (5ms)
-  │                                4. [보호 활성화 (Active)] 상태 진입
-  │
-[보호 활성화 (Active)]
-  │
-  ├─ [POWER OFF] 버튼 클릭 ─────► 1. 로컬 프록시 바인딩 해제
-  │                                2. DNS 설정을 DHCP(자동)로 자동 복원
-  │                                3. 시스템 프록시 레지스트리 비활성화 및 즉시 반영 (5ms)
-  │                                4. [대기 상태 (standby)] 상태 진입
+```bash
+# 의존성 모듈 설치
+npm install
+
+# 로컬 개발용 Vite 서버 구동 및 Electron 인스턴스 핫 리로드 실행
+npm run electron:dev
+
+# 배포 패키지 빌드 (dist-electron 내 인스톨러 생성)
+npm run electron:build
 ```
 
-1. **활성화 및 비활성화**
-   * 메인 화면의 대형 **[POWER]** 스위치 단추를 눌러 서비스를 기동시킵니다.
-   * 네트워크 초기화와 가속 패치가 완료되면 중앙 LED가 붉은색(`Active`)으로 바뀌며 터널링 보호가 상시 유지됩니다.
-2. **트레이 숨김 모드**
-   * 프로그램 창 상단의 닫기(`X`) 혹은 최소화(`-`) 버튼 클릭 시, 시스템 프록시 유지를 위해 백그라운드 프로세스로 동작하며 트레이 아이콘으로 축소됩니다.
-3. **안전 종료**
-   * 백그라운드 트레이 아이콘 우클릭 후 **[종료]**를 선택하면, 조작했던 윈도우 레지스트리를 즉각 리셋하고 어댑터 DNS를 이전 DHCP 자동 할당 주소로 안전하게 원상복구시킨 뒤 프로세스를 종료합니다.
+#### 배포용 소스 아카이빙
+`.git` 폴더 및 불필요한 캐시, 무시 대상 파일을 제외하고 원격 저장소(`origin`) 상태만을 준수한 압축 패키지를 빌드하는 명령어입니다.
+```bash
+npm run pack:source
+```
+* 수행 시 프로젝트 루트 경로에 배포용 `freeview-source.zip`이 구성됩니다.
 
 ---
 
 ## 트러블슈팅 및 비상 대책 (Troubleshooting)
 
-### Q1. 강제 종료(크래시) 이후 인터넷 연결 끊김 현상
-* **문제 상황**: 프로그램의 정상적인 종료 루틴이 실행되지 못해 프록시 서버 강제 바인딩과 루프백 DNS 지정 상태가 유지된 채 프로세스가 킬(Kill)되었을 때 발생합니다.
-* **자가 치유**: 본 소프트웨어는 재부팅 혹은 재실행 시 무결성을 확보하는 **자가 복구(Self-Healing)** 로직을 탑재하고 있습니다. 프로그램을 **다시 한 번 실행**해주시면 이전 비정상 기록을 감지하여 윈도우 네트워크 스택을 순정 상태(DHCP)로 즉각 초기화 복원합니다.
-* **수동 초기화 스크립트**: 복구가 작동하지 않는 경우, 아래 명령어를 PowerShell에 입력하거나 네트워크 설정에서 프록시 서버 설정을 수동 해제하십시오.
+### Q1. 정상적이지 않은 프로세스 종료 후 인터넷 연결이 끊겼습니다.
+* **원인**: 프록시 바인딩이 해제되지 않았거나 네트워크 어댑터의 DNS 주소가 루프백 지정 상태로 윈도우 스택에 유실 및 방치되었기 때문입니다.
+* **해결 방법**: **FreeView를 다시 한번 실행해 주십시오.** 시작 단계에서 이전 실행 상태의 무결성을 검증하고, 비정상 기록 감사 시 레지스트리와 DNS를 원래 상태(DHCP)로 초기화하는 자가 치유(Self-Healing) 시스템이 자동 동작합니다.
+* **수동 복구 방법**: PowerShell(관리자 권한)에 다음의 명령어를 구동하여 수동 초기화할 수 있습니다:
   ```powershell
-  # 윈도우 DNS를 DHCP로 원복 (기본 이더넷)
-  netsh interface ip set dns name="이더넷" dhcp
-  # 윈도우 프록시 정책 비활성화
+  # 1. 윈도우 시스템 프록시 비활성화
   reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings" /v ProxyEnable /t REG_DWORD /d 0 /f
+  # 2. 이더넷 네트워크 어댑터의 DNS 설정을 DHCP 자동 할당 주소로 복원
+  netsh interface ip set dns name="이더넷" dhcp
+  netsh interface ipv6 set dns name="이더넷" dhcp
   ```
 
-### Q2. `EADDRINUSE` (8080 포트 충돌) 에러
-* FreeView가 로컬 프록시 구동을 위해 8080 포트를 대기 상태로 활성화할 때 타 개발 서버나 네트워크 유틸리티가 이미 해당 포트를 사용 중인 경우 발생합니다.
-* FreeView는 바인딩 오류 발생 시 자동으로 `netstat`을 가동하여 타사 충돌 프로세스의 PID를 검출, 강제로 포트를 해제(`taskkill /F /PID`)하므로 동작 중이던 기존의 8080 점유 서비스가 종료될 수 있습니다.
+### Q2. 8080 포트 바인딩 실패 에러가 발생합니다.
+* **원인**: `EADDRINUSE` 오류로 타 로컬 웹 서버 등이 이미 8080 포트를 대기 상태로 설정하고 있어 중복 바인딩이 되지 않는 현상입니다.
+* **해결 방법**: FreeView는 기동 시 포트 충돌이 확인되면 즉시 `netstat`을 이용해 대상 포트를 점유하고 있는 타 프로세스의 PID를 검출하고 `taskkill`을 실행하여 포트를 동적으로 회수합니다.
 
 ---
 
-## 개발 환경 및 기술 스택 (Tech Stack)
-
-* **Renderer**: React 19, TypeScript, Vite
-* **Runtime**: Electron 34 (Chromium / Node.js)
-* **Backend Helper**: C# Native Executable (WinInet Option Synchronizer)
-* **API / CLI Interop**: Windows Registry, `netsh` (Network Shell), `taskkill`
-
----
-
-## 기여 및 라이선스 (Contributing & License)
+## 라이선스 및 기여 (Contributing & License)
 
 * **License**: Copyright © 2024 - 2026 QuarterPi. All rights reserved.
-* 본 프로젝트는 오픈소스 네트워크 보호 유틸리티로 배포되며, 소스 코드 개선 및 버그 리포트는 언제든 Pull Request 및 Issue 탭을 통해 제안해 주시기 바랍니다. 
-* 승인되지 않은 바이너리 파일의 상업적 재배포 및 악성 페이로드 주입 후 배포 행위는 원칙적으로 엄격히 금지됩니다.
+* 본 프로젝트는 오픈소스 유틸리티 프로젝트로 기여를 환영합니다. 코드 개선 및 버그 제보는 Pull Request 및 Issue 탭을 사용해 주시기 바랍니다.
+* 승인되지 않은 바이너리 파일의 상업적 재배포 및 악성 페이로드 주입 후 배포 행위는 엄격히 금지됩니다.
